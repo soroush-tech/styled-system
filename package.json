@@ -321,7 +321,7 @@
   },
   "devDependencies": {
     "@codecov/bundle-analyzer": "2.0.1",
-    "@soroush.tech/bench": "^2.2.3",
+    "@soroush.tech/bench": "^2.4.0",
     "@types/prop-types": "^15.7.15",
     "@vitest/coverage-v8": "^5.1.0",
     "oxfmt": "^0.78.0",
