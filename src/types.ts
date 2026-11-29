@@ -15,14 +15,14 @@
 import type * as CSS from 'csstype'
 
 export type ObjectOrArray<T, K extends keyof any = keyof any> =
-  | T[]
-  | Record<K, T | Record<K, T> | T[]>
+  | readonly T[]
+  | Record<K, T | Record<K, T> | readonly T[]>
 
 export type Scale = ObjectOrArray<number | string>
 
 export type TLengthStyledSystem = string | number
 
-export interface Theme<TLength = TLengthStyledSystem> {
+export interface BaseTheme<TLength = TLengthStyledSystem> {
   /** Sizes by name or position; a scale may also carry helper methods, which are not breakpoints. */
   breakpoints?: ObjectOrArray<number | string | symbol> | Record<string, unknown>
   mediaQueries?: { [size: string]: string }
@@ -45,10 +45,42 @@ export interface Theme<TLength = TLengthStyledSystem> {
   textStyles?: ObjectOrArray<CSS.StandardProperties>
 }
 
+/**
+ * The registry of an app: the one place that names its themes. An app fills it once, with a record
+ * of its themes - `declare module '@soroush.tech/styled-system' { interface Register { themes:
+ * typeof themes } }` - and a library does it for its apps with `interface Register extends
+ * LibraryRegister {}`. It has no members of its own (the optional one only keeps it from being
+ * empty). Once `themes` is there, the style props take their values from the registered scales.
+ */
+export interface Register {
+  readonly _register?: never
+}
+
+/** Whether an app registered its themes; the style props are strict only then. */
+type IsRegistered = Register extends { themes: unknown } ? true : false
+
+/**
+ * The shape that every registered theme has: its keys, each with the union of the themes' values.
+ * The mapped type reads the themes through an indexed access, not a type parameter, so it does not
+ * distribute over the union of the themes.
+ */
+type SharedTheme<Themes> = { [K in keyof Themes[keyof Themes]]: Themes[keyof Themes][K] }
+
+type ThemeOfRegister<TLength = TLengthStyledSystem> = Register extends { themes: infer Themes }
+  ? SharedTheme<Themes>
+  : BaseTheme<TLength>
+
+/**
+ * The theme of an app: the shape of its registered themes, or the `BaseTheme` when none is.
+ * Every props interface without a type argument reads it.
+ */
+// oxlint-disable-next-line typescript/no-empty-object-type
+export interface Theme<TLength = TLengthStyledSystem> extends ThemeOfRegister<TLength> {}
+
 export type RequiredTheme = Required<Theme>
 
 export type ThemeValue<K extends keyof ThemeType, ThemeType, TVal = any> =
-  NonNullable<ThemeType[K]> extends TVal[]
+  NonNullable<ThemeType[K]> extends readonly TVal[]
     ? number
     : NonNullable<ThemeType[K]> extends Record<infer E, TVal>
       ? E
@@ -65,21 +97,112 @@ type SizeKeys<Scale> = Scale extends readonly unknown[]
       string
 
 /** The theme's breakpoint names (array indexes for a list scale). */
-export type BreakpointName<ThemeType extends Theme = RequiredTheme> =
+export type BreakpointName<ThemeType extends BaseTheme = RequiredTheme> =
   | SizeKeys<NonNullable<ThemeType['breakpoints']>>
   | number
+
+/** The keywords that every CSS property takes. */
+export type CssWideKeyword = 'inherit' | 'initial' | 'unset' | 'revert'
+
+// The keys of a scale: its indexes for a list, its names for an object.
+type ScaleKey<S> = S extends readonly unknown[] ? number : Extract<keyof S, string | number>
+
+// The names of a breakpoint scale (the indexes of a list), not its helper methods.
+type BreakpointKey<B> = B extends readonly unknown[] ? number : SizeKeys<B>
+
+// The `-<key>` of every name of a scale; a list takes negative indexes, which `number` covers.
+type NegativeKey<S> = S extends readonly unknown[] ? never : `-${ScaleKey<S>}`
+
+// The strict value of a scale-bound prop once themes are registered, where the registered theme
+// has the scale: its keys, the CSS-wide keywords and `Extra`. Elsewhere `Today`: the value when
+// nothing is registered, and `Loose` where the registered theme lacks the scale.
+type ScaleValue<
+  K extends keyof BaseTheme,
+  ThemeType extends BaseTheme,
+  Today,
+  Loose,
+  Extra = never,
+> = IsRegistered extends true
+  ? K extends keyof ThemeType
+    ? ScaleKey<NonNullable<ThemeType[K]>> | CssWideKeyword | Extra
+    : Loose
+  : Today
+
+/** The value of a prop on a theme scale that `ThemeValue` reads: a key of the scale once themes are registered. */
+export type ThemeScale<
+  K extends keyof BaseTheme,
+  ThemeType extends BaseTheme,
+  Extra = never,
+> = ScaleValue<K, ThemeType, ThemeValue<K, ThemeType>, ThemeValue<K, Required<BaseTheme>>, Extra>
+
+/** The value of a prop on a theme scale whose CSS value is `Css`: a key of the scale once themes are registered. */
+export type CssScale<
+  K extends keyof BaseTheme,
+  ThemeType extends BaseTheme,
+  Css,
+  Extra = never,
+> = ScaleValue<K, ThemeType, Css, Css, Extra>
+
+// What a margin takes beyond the scale: `auto` and `-<key>`.
+type MarginExtra<ThemeType extends BaseTheme> = IsRegistered extends true
+  ? 'auto' | NegativeKey<NonNullable<ThemeType['space']>>
+  : never
+
+// A size beyond the scale: a number, a length or percentage, a sizing keyword or a CSS function.
+type SizeUnit =
+  | '%'
+  | 'px'
+  | 'em'
+  | 'rem'
+  | 'ex'
+  | 'ch'
+  | 'cm'
+  | 'mm'
+  | 'in'
+  | 'pt'
+  | 'pc'
+  | `${'' | 's' | 'l' | 'd'}v${'w' | 'h' | 'i' | 'b' | 'min' | 'max'}`
+  | `cq${'w' | 'h' | 'i' | 'b' | 'min' | 'max'}`
+type SizeValue =
+  | number
+  | `${number}${SizeUnit}`
+  | `${'calc' | 'min' | 'max' | 'clamp' | 'var' | 'env' | 'fit-content'}(${string})`
+  | 'auto'
+  | 'none'
+  | 'min-content'
+  | 'max-content'
+  | 'fit-content'
+  | 'stretch'
+
+// A size prop: the scale's keys, plus any length, percentage or number, once themes are registered.
+type SizeScale<ThemeType extends BaseTheme, Css> = CssScale<'sizes', ThemeType, Css, SizeValue>
+
+// The theme's breakpoints; the base theme's where a registered theme has none.
+type BreakpointScale<ThemeType extends BaseTheme> = IsRegistered extends true
+  ? 'breakpoints' extends keyof ThemeType
+    ? NonNullable<ThemeType['breakpoints']>
+    : NonNullable<Required<BaseTheme>['breakpoints']>
+  : NonNullable<ThemeType['breakpoints']>
+
+// The keys of a responsive object: once themes are registered, their breakpoint names and `_`.
+type ResponsiveKey<ThemeType extends BaseTheme> = IsRegistered extends true
+  ? 'breakpoints' extends keyof ThemeType
+    ? BreakpointKey<BreakpointScale<ThemeType>> | '_'
+    : BreakpointName<Required<BaseTheme>>
+  : BreakpointName<ThemeType>
 
 /**
  * A responsive value: one value; an array mapped by position onto the breakpoints,
  * mobile-first (`null` skips one); or an object keyed by breakpoint name, each from that
- * size up, plus `cq<Name>` keys for the same sizes as container queries.
+ * size up, plus `cq<Name>` keys for the same sizes as container queries. Once themes are
+ * registered the names are the registered ones, and `_` is the base.
  */
-export type ResponsiveValue<T, ThemeType extends Theme = RequiredTheme> =
+export type ResponsiveValue<T, ThemeType extends BaseTheme = RequiredTheme> =
   | T
   | null
   | Array<T | null>
-  | ({ [key in BreakpointName<ThemeType>]?: T } & {
-      [key in `cq${Capitalize<SizeKeys<NonNullable<ThemeType['breakpoints']>>>}`]?: T
+  | ({ [key in ResponsiveKey<ThemeType>]?: T } & {
+      [key in `cq${Capitalize<SizeKeys<BreakpointScale<ThemeType>>>}`]?: T
     })
 
 // ---------------------------------------------------------------------------
@@ -87,8 +210,8 @@ export type ResponsiveValue<T, ThemeType extends Theme = RequiredTheme> =
 // ---------------------------------------------------------------------------
 
 export interface MarginProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'space', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'space', ThemeType, MarginExtra<ThemeType>>,
 > {
   m?: ResponsiveValue<TVal, ThemeType>
   margin?: ResponsiveValue<TVal, ThemeType>
@@ -107,8 +230,8 @@ export interface MarginProps<
 }
 
 export interface PaddingProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'space', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'space', ThemeType>,
 > {
   p?: ResponsiveValue<TVal, ThemeType>
   padding?: ResponsiveValue<TVal, ThemeType>
@@ -128,34 +251,34 @@ export interface PaddingProps<
 
 /** Not in upstream styled-system - it only ever scaled the grid-prefixed gaps. */
 export interface GapProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'space', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'space', ThemeType>,
 > {
   gap?: ResponsiveValue<TVal, ThemeType>
 }
 
 /** Not in upstream styled-system - it only ever scaled the grid-prefixed gaps. */
 export interface RowGapProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'space', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'space', ThemeType>,
 > {
   rowGap?: ResponsiveValue<TVal, ThemeType>
 }
 
 /** Not in upstream styled-system - it only ever scaled the grid-prefixed gaps. */
 export interface ColumnGapProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'space', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'space', ThemeType>,
 > {
   columnGap?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface SpaceProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'space', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'space', ThemeType>,
 >
   extends
-    MarginProps<ThemeType, TVal>,
+    MarginProps<ThemeType, TVal | MarginExtra<ThemeType>>,
     PaddingProps<ThemeType, TVal>,
     GapProps<ThemeType, TVal>,
     RowGapProps<ThemeType, TVal>,
@@ -166,83 +289,83 @@ export interface SpaceProps<
 // ---------------------------------------------------------------------------
 
 export interface WidthProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.Width<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = SizeScale<ThemeType, CSS.Property.Width<TLengthStyledSystem>>,
 > {
   width?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface HeightProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.Height<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = SizeScale<ThemeType, CSS.Property.Height<TLengthStyledSystem>>,
 > {
   height?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface MinWidthProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.MinWidth<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = SizeScale<ThemeType, CSS.Property.MinWidth<TLengthStyledSystem>>,
 > {
   minWidth?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface MinHeightProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.MinHeight<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = SizeScale<ThemeType, CSS.Property.MinHeight<TLengthStyledSystem>>,
 > {
   minHeight?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface MaxWidthProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.MaxWidth<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = SizeScale<ThemeType, CSS.Property.MaxWidth<TLengthStyledSystem>>,
 > {
   maxWidth?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface MaxHeightProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.MaxHeight<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = SizeScale<ThemeType, CSS.Property.MaxHeight<TLengthStyledSystem>>,
 > {
   maxHeight?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface SizeProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.Height<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = SizeScale<ThemeType, CSS.Property.Height<TLengthStyledSystem>>,
 > {
   size?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface DisplayProps<ThemeType extends Theme = RequiredTheme> {
+export interface DisplayProps<ThemeType extends BaseTheme = RequiredTheme> {
   display?: ResponsiveValue<CSS.Property.Display, ThemeType>
 }
 
-export interface OverflowProps<ThemeType extends Theme = RequiredTheme> {
+export interface OverflowProps<ThemeType extends BaseTheme = RequiredTheme> {
   overflow?: ResponsiveValue<CSS.Property.Overflow, ThemeType>
   overflowX?: ResponsiveValue<CSS.Property.OverflowX, ThemeType>
   overflowY?: ResponsiveValue<CSS.Property.OverflowY, ThemeType>
 }
 
 export interface VerticalAlignProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.VerticalAlign<TLengthStyledSystem>,
 > {
   verticalAlign?: ResponsiveValue<TVal, ThemeType>
 }
 
 /** Not in upstream styled-system - its last release predates CSS `aspect-ratio`. */
-export interface AspectRatioProps<ThemeType extends Theme = RequiredTheme> {
+export interface AspectRatioProps<ThemeType extends BaseTheme = RequiredTheme> {
   aspectRatio?: ResponsiveValue<CSS.Property.AspectRatio, ThemeType>
 }
 
 /** Not in upstream styled-system: makes the element a query container. */
-export interface ContainerProps<ThemeType extends Theme = RequiredTheme> {
+export interface ContainerProps<ThemeType extends BaseTheme = RequiredTheme> {
   containerType?: ResponsiveValue<CSS.Property.ContainerType, ThemeType>
   containerName?: ResponsiveValue<CSS.Property.ContainerName, ThemeType>
 }
 
-export interface LayoutProps<ThemeType extends Theme = RequiredTheme>
+export interface LayoutProps<ThemeType extends BaseTheme = RequiredTheme>
   extends
     WidthProps<ThemeType>,
     HeightProps<ThemeType>,
@@ -261,13 +384,13 @@ export interface LayoutProps<ThemeType extends Theme = RequiredTheme>
 // typography
 // ---------------------------------------------------------------------------
 
-export interface FontFamilyProps<ThemeType extends Theme = RequiredTheme> {
-  fontFamily?: ResponsiveValue<CSS.Property.FontFamily, ThemeType>
+export interface FontFamilyProps<ThemeType extends BaseTheme = RequiredTheme> {
+  fontFamily?: ResponsiveValue<CssScale<'fonts', ThemeType, CSS.Property.FontFamily>, ThemeType>
 }
 
 export interface FontSizeProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'fontSizes', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'fontSizes', ThemeType>,
 > {
   fontSize?: ResponsiveValue<TVal, ThemeType>
 }
@@ -275,59 +398,59 @@ export interface FontSizeProps<
 // `string | number` so it resolves against both object-keyed and array-indexed
 // theme.fontWeights scales, plus raw CSS font-weight values (e.g. `700`, `'bold'`).
 export interface FontWeightProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'fontWeights', ThemeType> | string | number,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'fontWeights', ThemeType, ThemeValue<'fontWeights', ThemeType> | string | number>,
 > {
   fontWeight?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface LineHeightProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'lineHeights', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'lineHeights', ThemeType>,
 > {
   lineHeight?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface LetterSpacingProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.LetterSpacing<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'letterSpacings', ThemeType, CSS.Property.LetterSpacing<TLengthStyledSystem>>,
 > {
   letterSpacing?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface FontStyleProps<ThemeType extends Theme = RequiredTheme> {
+export interface FontStyleProps<ThemeType extends BaseTheme = RequiredTheme> {
   fontStyle?: ResponsiveValue<CSS.Property.FontStyle, ThemeType>
 }
 
-export interface TextAlignProps<ThemeType extends Theme = RequiredTheme> {
+export interface TextAlignProps<ThemeType extends BaseTheme = RequiredTheme> {
   textAlign?: ResponsiveValue<CSS.Property.TextAlign, ThemeType>
 }
 
-export interface TextTransformProps<ThemeType extends Theme = RequiredTheme> {
+export interface TextTransformProps<ThemeType extends BaseTheme = RequiredTheme> {
   textTransform?: ResponsiveValue<CSS.Property.TextTransform, ThemeType>
 }
 
-export interface TextAlignLastProps<ThemeType extends Theme = RequiredTheme> {
+export interface TextAlignLastProps<ThemeType extends BaseTheme = RequiredTheme> {
   textAlignLast?: ResponsiveValue<CSS.Property.TextAlignLast, ThemeType>
 }
 
 export interface TextDecorationProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.TextDecoration<TLengthStyledSystem>,
 > {
   textDecoration?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface TextDecorationLineProps<ThemeType extends Theme = RequiredTheme> {
+export interface TextDecorationLineProps<ThemeType extends BaseTheme = RequiredTheme> {
   textDecorationLine?: ResponsiveValue<CSS.Property.TextDecorationLine, ThemeType>
 }
 
-export interface TextDecorationStyleProps<ThemeType extends Theme = RequiredTheme> {
+export interface TextDecorationStyleProps<ThemeType extends BaseTheme = RequiredTheme> {
   textDecorationStyle?: ResponsiveValue<CSS.Property.TextDecorationStyle, ThemeType>
 }
 
 export interface TextDecorationThicknessProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.TextDecorationThickness<TLengthStyledSystem>,
 > {
   textDecorationThickness?: ResponsiveValue<TVal, ThemeType>
@@ -335,21 +458,21 @@ export interface TextDecorationThicknessProps<
 
 // `textDecorationColor` resolves against the `colors` theme scale, like `borderColor`.
 export interface TextDecorationColorProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'colors', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'colors', ThemeType>,
 > {
   textDecorationColor?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface WhiteSpaceProps<ThemeType extends Theme = RequiredTheme> {
+export interface WhiteSpaceProps<ThemeType extends BaseTheme = RequiredTheme> {
   whiteSpace?: ResponsiveValue<CSS.Property.WhiteSpace, ThemeType>
 }
 
-export interface TextOverflowProps<ThemeType extends Theme = RequiredTheme> {
+export interface TextOverflowProps<ThemeType extends BaseTheme = RequiredTheme> {
   textOverflow?: ResponsiveValue<CSS.Property.TextOverflow, ThemeType>
 }
 
-export interface TypographyProps<ThemeType extends Theme = RequiredTheme>
+export interface TypographyProps<ThemeType extends BaseTheme = RequiredTheme>
   extends
     FontFamilyProps<ThemeType>,
     FontSizeProps<ThemeType>,
@@ -372,65 +495,65 @@ export interface TypographyProps<ThemeType extends Theme = RequiredTheme>
 // flexbox
 // ---------------------------------------------------------------------------
 
-export interface AlignItemsProps<ThemeType extends Theme = RequiredTheme> {
+export interface AlignItemsProps<ThemeType extends BaseTheme = RequiredTheme> {
   alignItems?: ResponsiveValue<CSS.Property.AlignItems, ThemeType>
 }
 
-export interface AlignContentProps<ThemeType extends Theme = RequiredTheme> {
+export interface AlignContentProps<ThemeType extends BaseTheme = RequiredTheme> {
   alignContent?: ResponsiveValue<CSS.Property.AlignContent, ThemeType>
 }
 
-export interface JustifyItemsProps<ThemeType extends Theme = RequiredTheme> {
+export interface JustifyItemsProps<ThemeType extends BaseTheme = RequiredTheme> {
   justifyItems?: ResponsiveValue<CSS.Property.JustifyItems, ThemeType>
 }
 
-export interface JustifyContentProps<ThemeType extends Theme = RequiredTheme> {
+export interface JustifyContentProps<ThemeType extends BaseTheme = RequiredTheme> {
   justifyContent?: ResponsiveValue<CSS.Property.JustifyContent, ThemeType>
 }
 
-export interface FlexWrapProps<ThemeType extends Theme = RequiredTheme> {
+export interface FlexWrapProps<ThemeType extends BaseTheme = RequiredTheme> {
   flexWrap?: ResponsiveValue<CSS.Property.FlexWrap, ThemeType>
 }
 
-export interface FlexDirectionProps<ThemeType extends Theme = RequiredTheme> {
+export interface FlexDirectionProps<ThemeType extends BaseTheme = RequiredTheme> {
   flexDirection?: ResponsiveValue<CSS.Property.FlexDirection, ThemeType>
 }
 
 export interface FlexProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.Flex<TLengthStyledSystem>,
 > {
   flex?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface FlexGrowProps<ThemeType extends Theme = RequiredTheme> {
+export interface FlexGrowProps<ThemeType extends BaseTheme = RequiredTheme> {
   flexGrow?: ResponsiveValue<CSS.Property.FlexGrow, ThemeType>
 }
 
-export interface FlexShrinkProps<ThemeType extends Theme = RequiredTheme> {
+export interface FlexShrinkProps<ThemeType extends BaseTheme = RequiredTheme> {
   flexShrink?: ResponsiveValue<CSS.Property.FlexShrink, ThemeType>
 }
 
 export interface FlexBasisProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.FlexBasis<TLengthStyledSystem>,
 > {
   flexBasis?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface JustifySelfProps<ThemeType extends Theme = RequiredTheme> {
+export interface JustifySelfProps<ThemeType extends BaseTheme = RequiredTheme> {
   justifySelf?: ResponsiveValue<CSS.Property.JustifySelf, ThemeType>
 }
 
-export interface AlignSelfProps<ThemeType extends Theme = RequiredTheme> {
+export interface AlignSelfProps<ThemeType extends BaseTheme = RequiredTheme> {
   alignSelf?: ResponsiveValue<CSS.Property.AlignSelf, ThemeType>
 }
 
-export interface OrderProps<ThemeType extends Theme = RequiredTheme> {
+export interface OrderProps<ThemeType extends BaseTheme = RequiredTheme> {
   order?: ResponsiveValue<CSS.Property.Order, ThemeType>
 }
 
-export interface FlexboxProps<ThemeType extends Theme = RequiredTheme>
+export interface FlexboxProps<ThemeType extends BaseTheme = RequiredTheme>
   extends
     AlignItemsProps<ThemeType>,
     AlignContentProps<ThemeType>,
@@ -450,39 +573,39 @@ export interface FlexboxProps<ThemeType extends Theme = RequiredTheme>
 // position
 // ---------------------------------------------------------------------------
 
-export interface ZIndexProps<ThemeType extends Theme = RequiredTheme> {
-  zIndex?: ResponsiveValue<CSS.Property.ZIndex, ThemeType>
+export interface ZIndexProps<ThemeType extends BaseTheme = RequiredTheme> {
+  zIndex?: ResponsiveValue<CssScale<'zIndices', ThemeType, CSS.Property.ZIndex>, ThemeType>
 }
 
 export interface TopProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.Top<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'space', ThemeType, CSS.Property.Top<TLengthStyledSystem>, 'auto'>,
 > {
   top?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface RightProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.Right<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'space', ThemeType, CSS.Property.Right<TLengthStyledSystem>, 'auto'>,
 > {
   right?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface BottomProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.Bottom<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'space', ThemeType, CSS.Property.Bottom<TLengthStyledSystem>, 'auto'>,
 > {
   bottom?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface LeftProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.Left<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'space', ThemeType, CSS.Property.Left<TLengthStyledSystem>, 'auto'>,
 > {
   left?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface PositionProps<ThemeType extends Theme = RequiredTheme>
+export interface PositionProps<ThemeType extends BaseTheme = RequiredTheme>
   extends
     ZIndexProps<ThemeType>,
     TopProps<ThemeType>,
@@ -497,27 +620,27 @@ export interface PositionProps<ThemeType extends Theme = RequiredTheme>
 // ---------------------------------------------------------------------------
 
 export interface TextColorProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'colors', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'colors', ThemeType>,
 > {
   color?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface BackgroundColorProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'colors', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'colors', ThemeType>,
 > {
   bg?: ResponsiveValue<TVal, ThemeType>
   backgroundColor?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface OpacityProps<ThemeType extends Theme = RequiredTheme> {
+export interface OpacityProps<ThemeType extends BaseTheme = RequiredTheme> {
   opacity?: ResponsiveValue<CSS.Property.Opacity, ThemeType>
 }
 
 export interface ColorProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'colors', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'colors', ThemeType>,
 >
   extends
     TextColorProps<ThemeType, TVal>,
@@ -529,8 +652,8 @@ export interface ColorProps<
 // ---------------------------------------------------------------------------
 
 export interface BorderWidthProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'borderWidths', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'borderWidths', ThemeType>,
 > {
   borderWidth?: ResponsiveValue<TVal, ThemeType>
   borderTopWidth?: ResponsiveValue<TVal, ThemeType>
@@ -539,17 +662,32 @@ export interface BorderWidthProps<
   borderRightWidth?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface BorderStyleProps<ThemeType extends Theme = RequiredTheme> {
-  borderStyle?: ResponsiveValue<CSS.Property.BorderStyle, ThemeType>
-  borderTopStyle?: ResponsiveValue<CSS.Property.BorderTopStyle, ThemeType>
-  borderBottomStyle?: ResponsiveValue<CSS.Property.BorderBottomStyle, ThemeType>
-  borderLeftStyle?: ResponsiveValue<CSS.Property.BorderLeftStyle, ThemeType>
-  borderRightStyle?: ResponsiveValue<CSS.Property.BorderRightStyle, ThemeType>
+export interface BorderStyleProps<ThemeType extends BaseTheme = RequiredTheme> {
+  borderStyle?: ResponsiveValue<
+    CssScale<'borderStyles', ThemeType, CSS.Property.BorderStyle>,
+    ThemeType
+  >
+  borderTopStyle?: ResponsiveValue<
+    CssScale<'borderStyles', ThemeType, CSS.Property.BorderTopStyle>,
+    ThemeType
+  >
+  borderBottomStyle?: ResponsiveValue<
+    CssScale<'borderStyles', ThemeType, CSS.Property.BorderBottomStyle>,
+    ThemeType
+  >
+  borderLeftStyle?: ResponsiveValue<
+    CssScale<'borderStyles', ThemeType, CSS.Property.BorderLeftStyle>,
+    ThemeType
+  >
+  borderRightStyle?: ResponsiveValue<
+    CssScale<'borderStyles', ThemeType, CSS.Property.BorderRightStyle>,
+    ThemeType
+  >
 }
 
 export interface BorderColorProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'colors', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'colors', ThemeType>,
 > {
   borderColor?: ResponsiveValue<TVal, ThemeType>
   borderTopColor?: ResponsiveValue<TVal, ThemeType>
@@ -559,8 +697,8 @@ export interface BorderColorProps<
 }
 
 export interface BorderRadiusProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = ThemeValue<'radii', ThemeType>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = ThemeScale<'radii', ThemeType>,
 > {
   borderRadius?: ResponsiveValue<TVal, ThemeType>
   borderTopLeftRadius?: ResponsiveValue<TVal, ThemeType>
@@ -570,36 +708,36 @@ export interface BorderRadiusProps<
 }
 
 export interface BorderTopProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.BorderTop<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'borders', ThemeType, CSS.Property.BorderTop<TLengthStyledSystem>>,
 > {
   borderTop?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface BorderRightProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.BorderRight<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'borders', ThemeType, CSS.Property.BorderRight<TLengthStyledSystem>>,
 > {
   borderRight?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface BorderBottomProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.BorderBottom<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'borders', ThemeType, CSS.Property.BorderBottom<TLengthStyledSystem>>,
 > {
   borderBottom?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface BorderLeftProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.BorderLeft<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'borders', ThemeType, CSS.Property.BorderLeft<TLengthStyledSystem>>,
 > {
   borderLeft?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface BorderProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.Border<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'borders', ThemeType, CSS.Property.Border<TLengthStyledSystem>>,
 >
   extends
     BorderWidthProps<ThemeType>,
@@ -619,30 +757,30 @@ export interface BorderProps<
 // background
 // ---------------------------------------------------------------------------
 
-export interface BackgroundImageProps<ThemeType extends Theme = RequiredTheme> {
+export interface BackgroundImageProps<ThemeType extends BaseTheme = RequiredTheme> {
   backgroundImage?: ResponsiveValue<CSS.Property.BackgroundImage, ThemeType>
 }
 
 export interface BackgroundSizeProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.BackgroundSize<TLengthStyledSystem>,
 > {
   backgroundSize?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface BackgroundPositionProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.BackgroundPosition<TLengthStyledSystem>,
 > {
   backgroundPosition?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface BackgroundRepeatProps<ThemeType extends Theme = RequiredTheme> {
+export interface BackgroundRepeatProps<ThemeType extends BaseTheme = RequiredTheme> {
   backgroundRepeat?: ResponsiveValue<CSS.Property.BackgroundRepeat, ThemeType>
 }
 
 export interface BackgroundProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.Background<TLengthStyledSystem>,
 >
   extends
@@ -658,76 +796,76 @@ export interface BackgroundProps<
 // ---------------------------------------------------------------------------
 
 export interface GridGapProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.GridGap<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'space', ThemeType, CSS.Property.GridGap<TLengthStyledSystem>>,
 > {
   gridGap?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface GridColumnGapProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.GridColumnGap<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'space', ThemeType, CSS.Property.GridColumnGap<TLengthStyledSystem>>,
 > {
   gridColumnGap?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface GridRowGapProps<
-  ThemeType extends Theme = RequiredTheme,
-  TVal = CSS.Property.GridRowGap<TLengthStyledSystem>,
+  ThemeType extends BaseTheme = RequiredTheme,
+  TVal = CssScale<'space', ThemeType, CSS.Property.GridRowGap<TLengthStyledSystem>>,
 > {
   gridRowGap?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface GridColumnProps<ThemeType extends Theme = RequiredTheme> {
+export interface GridColumnProps<ThemeType extends BaseTheme = RequiredTheme> {
   gridColumn?: ResponsiveValue<CSS.Property.GridColumn, ThemeType>
 }
 
-export interface GridRowProps<ThemeType extends Theme = RequiredTheme> {
+export interface GridRowProps<ThemeType extends BaseTheme = RequiredTheme> {
   gridRow?: ResponsiveValue<CSS.Property.GridRow, ThemeType>
 }
 
-export interface GridAutoFlowProps<ThemeType extends Theme = RequiredTheme> {
+export interface GridAutoFlowProps<ThemeType extends BaseTheme = RequiredTheme> {
   gridAutoFlow?: ResponsiveValue<CSS.Property.GridAutoFlow, ThemeType>
 }
 
 export interface GridAutoColumnsProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.GridAutoColumns<TLengthStyledSystem>,
 > {
   gridAutoColumns?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface GridAutoRowsProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.GridAutoRows<TLengthStyledSystem>,
 > {
   gridAutoRows?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface GridTemplateColumnsProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.GridTemplateColumns<TLengthStyledSystem>,
 > {
   gridTemplateColumns?: ResponsiveValue<TVal, ThemeType>
 }
 
 export interface GridTemplateRowsProps<
-  ThemeType extends Theme = RequiredTheme,
+  ThemeType extends BaseTheme = RequiredTheme,
   TVal = CSS.Property.GridTemplateRows<TLengthStyledSystem>,
 > {
   gridTemplateRows?: ResponsiveValue<TVal, ThemeType>
 }
 
-export interface GridTemplateAreasProps<ThemeType extends Theme = RequiredTheme> {
+export interface GridTemplateAreasProps<ThemeType extends BaseTheme = RequiredTheme> {
   gridTemplateAreas?: ResponsiveValue<CSS.Property.GridTemplateAreas, ThemeType>
 }
 
-export interface GridAreaProps<ThemeType extends Theme = RequiredTheme> {
+export interface GridAreaProps<ThemeType extends BaseTheme = RequiredTheme> {
   gridArea?: ResponsiveValue<CSS.Property.GridArea, ThemeType>
 }
 
 // One entry of the `layout` prop on a frame: the margin and the max width.
-interface LayoutFrameEntryProps<ThemeType extends Theme> {
+interface LayoutFrameEntryProps<ThemeType extends BaseTheme> {
   margin?: ThemeValue<'space', ThemeType> | string
   mode?: 'fluid' | 'fixed'
   maxWidth?: string
@@ -735,7 +873,9 @@ interface LayoutFrameEntryProps<ThemeType extends Theme> {
 
 // One entry of the `layout` prop on a grid: the frame plus its columns. The gutter is the grid's
 // own `gap` / `columnGap`, not a `layout` field.
-interface LayoutGridEntryProps<ThemeType extends Theme> extends LayoutFrameEntryProps<ThemeType> {
+interface LayoutGridEntryProps<
+  ThemeType extends BaseTheme,
+> extends LayoutFrameEntryProps<ThemeType> {
   columns?: number
 }
 
@@ -744,7 +884,7 @@ interface LayoutGridEntryProps<ThemeType extends Theme> extends LayoutFrameEntry
  * per breakpoint, no columns. Takes the same values as {@link LayoutGridProps}, minus the
  * column fields.
  */
-export interface LayoutFrameProps<ThemeType extends Theme = RequiredTheme> {
+export interface LayoutFrameProps<ThemeType extends BaseTheme = RequiredTheme> {
   layout?:
     | boolean
     | (LayoutFrameEntryProps<ThemeType> & {
@@ -758,7 +898,7 @@ export interface LayoutFrameProps<ThemeType extends Theme = RequiredTheme> {
  * with entries under breakpoint names that replace it from there up (`{ lg: { columns: 16 } }`).
  * The gutter is the grid's own `gap` / `columnGap`.
  */
-export interface LayoutGridProps<ThemeType extends Theme = RequiredTheme> {
+export interface LayoutGridProps<ThemeType extends BaseTheme = RequiredTheme> {
   layout?:
     | boolean
     | (LayoutGridEntryProps<ThemeType> & {
@@ -770,11 +910,11 @@ export interface LayoutGridProps<ThemeType extends Theme = RequiredTheme> {
  * Not in upstream styled-system: how many columns of a grid the element takes, or `'full'` for
  * the whole row.
  */
-export interface SpanProps<ThemeType extends Theme = RequiredTheme> {
+export interface SpanProps<ThemeType extends BaseTheme = RequiredTheme> {
   span?: ResponsiveValue<number | 'full', ThemeType>
 }
 
-export interface GridProps<ThemeType extends Theme = RequiredTheme>
+export interface GridProps<ThemeType extends BaseTheme = RequiredTheme>
   extends
     GridGapProps<ThemeType>,
     GridColumnGapProps<ThemeType>,
@@ -795,30 +935,36 @@ export interface GridProps<ThemeType extends Theme = RequiredTheme>
 
 // `string | number` so it resolves against both object-keyed (`{ sm, md }`) and
 // array-indexed (`[...]`) theme.shadows scales, plus raw CSS values.
-export interface BoxShadowProps<ThemeType extends Theme = RequiredTheme> {
-  boxShadow?: ResponsiveValue<CSS.Property.BoxShadow | string | number, ThemeType>
+export interface BoxShadowProps<ThemeType extends BaseTheme = RequiredTheme> {
+  boxShadow?: ResponsiveValue<
+    CssScale<'shadows', ThemeType, CSS.Property.BoxShadow | string | number>,
+    ThemeType
+  >
 }
 
 // `string | number` so it resolves against both object-keyed and array-indexed scales.
-export interface TextShadowProps<ThemeType extends Theme = RequiredTheme> {
-  textShadow?: ResponsiveValue<CSS.Property.TextShadow | string | number, ThemeType>
+export interface TextShadowProps<ThemeType extends BaseTheme = RequiredTheme> {
+  textShadow?: ResponsiveValue<
+    CssScale<'shadows', ThemeType, CSS.Property.TextShadow | string | number>,
+    ThemeType
+  >
 }
 
-export interface ShadowProps<ThemeType extends Theme = RequiredTheme>
+export interface ShadowProps<ThemeType extends BaseTheme = RequiredTheme>
   extends BoxShadowProps<ThemeType>, TextShadowProps<ThemeType> {}
 
 // ---------------------------------------------------------------------------
 // variant
 // ---------------------------------------------------------------------------
 
-export interface TextStyleProps<ThemeType extends Theme = RequiredTheme> {
+export interface TextStyleProps<ThemeType extends BaseTheme = RequiredTheme> {
   textStyle?: ResponsiveValue<string, ThemeType>
 }
 
-export interface ButtonStyleProps<ThemeType extends Theme = RequiredTheme> {
+export interface ButtonStyleProps<ThemeType extends BaseTheme = RequiredTheme> {
   variant?: ResponsiveValue<string, ThemeType>
 }
 
-export interface ColorStyleProps<ThemeType extends Theme = RequiredTheme> {
+export interface ColorStyleProps<ThemeType extends BaseTheme = RequiredTheme> {
   colors?: ResponsiveValue<string, ThemeType>
 }

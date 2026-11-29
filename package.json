@@ -1,6 +1,6 @@
 {
   "name": "@soroush.tech/styled-system",
-  "version": "6.0.3",
+  "version": "6.1.0",
   "description": "Maintained, first-class-TypeScript rewrite of styled-system - responsive, theme-aware style props for CSS-in-JS. Drop-in replacement for styled-system v5.",
   "keywords": [
     "styled-system",
@@ -299,7 +299,7 @@
     "lint": "oxlint --deny-warnings",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p type-tests/registered && tsc -p type-tests/unregistered",
     "check:release-notes": "node scripts/check-release-notes.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",

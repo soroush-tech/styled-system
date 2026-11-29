@@ -61,6 +61,22 @@ describe('space', () => {
       expect(margin({ m: 1, theme: { space: [0, 'auto'] } })).toEqual({ margin: 'auto' })
     })
 
+    it('negates a named scale value written as -<key>', () => {
+      expect(margin({ m: '-sm', theme: { space: { sm: 4 } } })).toEqual({ margin: -4 })
+      expect(margin({ m: '-sm', theme: { space: { sm: '1rem' } } })).toEqual({
+        margin: 'calc(1rem * -1)',
+      })
+    })
+
+    it('keeps a -<key> that the scale does not know as it is', () => {
+      expect(margin({ m: '-sm', theme: { space: { md: 8 } } })).toEqual({ margin: '-sm' })
+      expect(margin({ m: '-4px' })).toEqual({ margin: '-4px' })
+    })
+
+    it('keeps a key that is written with its minus in the scale', () => {
+      expect(margin({ m: '-sm', theme: { space: { '-sm': 3 } } })).toEqual({ margin: 3 })
+    })
+
     it('passes through non-number values', () => {
       expect(margin({ m: 'auto' })).toEqual({ margin: 'auto' })
     })
