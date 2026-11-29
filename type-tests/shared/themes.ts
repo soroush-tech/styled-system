@@ -13,9 +13,3 @@ const light = {
 const dark = { ...light, colors: { primary: '#6af', white: '#fff' } }
 
 export const themes = { light, dark }
-
-declare module '@soroush.tech/styled-system' {
-  interface Register {
-    themes: typeof themes
-  }
-}

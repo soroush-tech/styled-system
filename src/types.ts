@@ -46,17 +46,49 @@ export interface BaseTheme<TLength = TLengthStyledSystem> {
 }
 
 /**
- * The registry of an app: the one place that names its themes. An app fills it once, with a record
- * of its themes - `declare module '@soroush.tech/styled-system' { interface Register { themes:
- * typeof themes } }` - and a library does it for its apps with `interface Register extends
- * LibraryRegister {}`. It has no members of its own (the optional one only keeps it from being
- * empty). Once `themes` is there, the style props take their values from the registered scales.
+ * The registry of an app: the one place that names its themes and how strict their values are. An
+ * app fills it once, with a record of its themes - `declare module '@soroush.tech/styled-system' {
+ * interface Register { themes: typeof themes } }` - and a library does it for its apps with
+ * `interface Register extends LibraryRegister {}`. It has no members of its own (the optional one
+ * only keeps it from being empty). Once `themes` is there, the style props take their values from
+ * the registered scales.
+ *
+ * Members an app or a library may add, none of them declared here (a merge cannot repeat a
+ * member with another type):
+ *
+ * - `themes`: a record of the app's themes.
+ * - `values`: how strict the values are, `'strict'` or `'wide'` for every scale, or a record of
+ *   scale names to either (`{ space: 'strict', sizes: 'wide' }`). **The default is `'wide'` in
+ *   6.x and becomes `'strict'` in 7.0**: set `values: 'strict'` now to opt in, or `values: 'wide'`
+ *   to keep what 6.x does. See {@link ValueMode}.
+ * - `defaultValues`: the same, but the default that a library sets for its apps in its own
+ *   interface (the one `Register` extends); the app's `values` wins over it.
  */
 export interface Register {
   readonly _register?: never
 }
 
-/** Whether an app registered its themes; the style props are strict only then. */
+/**
+ * How strict the values of a scale are once themes are registered.
+ *
+ * - `'strict'`: the scale's keys (a list's indexes), the CSS-wide keywords, and for margins `-<key>`
+ *   and `auto`, for the insets `auto`, for sizes lengths, percentages and sizing keywords.
+ * - `'wide'`: all of that and the CSS values of the prop's kind, the keys still first in the
+ *   editor's suggestions.
+ *
+ * Set it in `Register`: `values: 'strict'`, or `values: { space: 'strict', colors: 'wide' }` (a scale
+ * left out takes the library's `defaultValues`, then the default).
+ *
+ * **The default is `'wide'` in 6.x and will be `'strict'` in 7.0.** Add `values: 'strict'` to
+ * `Register` now to opt in and find the raw values that the types will reject, or `values: 'wide'`
+ * to say that you want them to stay accepted. Only the types change; nothing runs differently.
+ */
+export type ValueMode = 'strict' | 'wide'
+
+/** The scales that take a mode of their own in `Register`'s `values`. */
+export type ValueModes = { [K in keyof BaseTheme]?: ValueMode }
+
+/** Whether an app registered its themes; the style props read the registered scales only then. */
 type IsRegistered = Register extends { themes: unknown } ? true : false
 
 /**
@@ -113,29 +145,86 @@ type BreakpointKey<B> = B extends readonly unknown[] ? number : SizeKeys<B>
 // The `-<key>` of every name of a scale; a list takes negative indexes, which `number` covers.
 type NegativeKey<S> = S extends readonly unknown[] ? never : `-${ScaleKey<S>}`
 
-// The strict value of a scale-bound prop once themes are registered, where the registered theme
-// has the scale: its keys, the CSS-wide keywords and `Extra`. Elsewhere `Today`: the value when
-// nothing is registered, and `Loose` where the registered theme lacks the scale.
+// `string & {}` and `number & {}` keep the literal members of a union listed in an editor, where
+// `string` and `number` would absorb them. They are written out, because `T & {}` on a type
+// parameter reduces to `T`.
+type OpenString = string & {}
+type OpenNumber = number & {}
+
+// `T` with its plain `string` and `number` made open; every literal member stays as it is.
+type Open<T> = T extends string
+  ? string extends T
+    ? OpenString
+    : T
+  : T extends number
+    ? number extends T
+      ? OpenNumber
+      : T
+    : T
+
+// The CSS values that a scale of the base theme holds: the items of its list, the values of its names.
+type ScaleRaw<S> = S extends readonly (infer Item)[]
+  ? Item
+  : S extends Record<keyof any, infer Value>
+    ? Exclude<Value, object>
+    : never
+
+// The mode that one member of `Register` (`values` or `defaultValues`) gives to a scale, as
+// `[mode, written for this scale alone]`; never when it gives none.
+type ModeOfMember<Value, K> = [Value] extends [ValueMode]
+  ? [Value, false]
+  : K extends keyof Value
+    ? Value[K] extends ValueMode
+      ? [Value[K], true]
+      : never
+    : never
+
+type ModeOfRegister<Member extends string, K> = Register extends { [P in Member]: infer Value }
+  ? ModeOfMember<Value, K>
+  : never
+
+// The mode of a scale: the app's `values`, then the library's `defaultValues`, then 'wide' (the
+// default of 6.x, 'strict' from 7.0).
+type ModeOfScale<K> = [ModeOfRegister<'values', K>] extends [never]
+  ? [ModeOfRegister<'defaultValues', K>] extends [never]
+    ? ['wide', false]
+    : ModeOfRegister<'defaultValues', K>
+  : ModeOfRegister<'values', K>
+
+// The value of a scale-bound prop once themes are registered, where the registered theme has the
+// scale: its keys, the CSS-wide keywords and `Extra`, and in the wide mode `Raw`, the CSS values
+// of the prop's kind, too (made open, so that editors list the keys first). Elsewhere `Today`:
+// the value when nothing is registered, and `Loose` where the registered theme lacks the scale.
 type ScaleValue<
   K extends keyof BaseTheme,
   ThemeType extends BaseTheme,
   Today,
   Loose,
   Extra = never,
+  Raw = Loose,
 > = IsRegistered extends true
   ? K extends keyof ThemeType
-    ? ScaleKey<NonNullable<ThemeType[K]>> | CssWideKeyword | Extra
+    ? ModeOfScale<K> extends ['wide', boolean]
+      ? ScaleKey<NonNullable<ThemeType[K]>> | CssWideKeyword | Extra | Open<Raw>
+      : ScaleKey<NonNullable<ThemeType[K]>> | CssWideKeyword | Extra
     : Loose
   : Today
 
-/** The value of a prop on a theme scale that `ThemeValue` reads: a key of the scale once themes are registered. */
+/** The value of a prop on a theme scale that `ThemeValue` reads: a key of the scale once themes are registered (and the CSS values too in the wide mode). */
 export type ThemeScale<
   K extends keyof BaseTheme,
   ThemeType extends BaseTheme,
   Extra = never,
-> = ScaleValue<K, ThemeType, ThemeValue<K, ThemeType>, ThemeValue<K, Required<BaseTheme>>, Extra>
+> = ScaleValue<
+  K,
+  ThemeType,
+  ThemeValue<K, ThemeType>,
+  ThemeValue<K, Required<BaseTheme>>,
+  Extra,
+  ScaleRaw<NonNullable<BaseTheme[K]>>
+>
 
-/** The value of a prop on a theme scale whose CSS value is `Css`: a key of the scale once themes are registered. */
+/** The value of a prop on a theme scale whose CSS value is `Css`: a key of the scale once themes are registered (and `Css` too in the wide mode). */
 export type CssScale<
   K extends keyof BaseTheme,
   ThemeType extends BaseTheme,
@@ -175,7 +264,13 @@ type SizeValue =
   | 'stretch'
 
 // A size prop: the scale's keys, plus any length, percentage or number, once themes are registered.
-type SizeScale<ThemeType extends BaseTheme, Css> = CssScale<'sizes', ThemeType, Css, SizeValue>
+// A mode written for `sizes` alone as 'strict' takes the lengths away and keeps `auto`.
+type SizeScale<ThemeType extends BaseTheme, Css> = CssScale<
+  'sizes',
+  ThemeType,
+  Css,
+  ModeOfScale<'sizes'> extends ['strict', true] ? 'auto' : SizeValue
+>
 
 // The theme's breakpoints; the base theme's where a registered theme has none.
 type BreakpointScale<ThemeType extends BaseTheme> = IsRegistered extends true

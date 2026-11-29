@@ -80,6 +80,10 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # The types of the packed tarball, as a library and an app meet them.
+      - name: Check the packed types
+        run: pnpm check:packed-types
+
       # Bundle size of the ES module build (what apps bundle), reported by Codecov on each PR.
       # Skipped where the secret is not given (a pull request from a fork).
       - name: Upload bundle size to Codecov
