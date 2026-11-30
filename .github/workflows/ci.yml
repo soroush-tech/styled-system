@@ -138,6 +138,40 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm build
 
+      # A third case, when there is one: the last alpha or rc of the version this branch holds,
+      # built from its tag like the last release. It is gated against `previous`, as every case
+      # is: the action has one baseline. An alpha is tagged when it is published, so an older one
+      # may have no tag - there is then no third case, and no failure.
+      - name: Find the last prerelease
+        id: pre
+        run: |
+          node scripts/last-prerelease.mjs
+          version=$(sed -n 's/^version=//p' "$GITHUB_OUTPUT" | tail -1)
+          [ -n "$version" ] || exit 0
+          tag="@soroush.tech/styled-system@$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Bench::$tag has no git tag - no prerelease case"
+          fi
+
+      - name: Checkout the last prerelease
+        if: ${{ steps.pre.outputs.tag != '' }}
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ steps.pre.outputs.tag }}
+          path: .bench-prerelease
+          persist-credentials: false
+
+      - name: Build the last prerelease
+        if: ${{ steps.pre.outputs.tag != '' }}
+        working-directory: .bench-prerelease
+        env:
+          CI: true
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build
+
       # Mint a token from the org's GitHub App so the results comment is posted
       # under the brand bot identity instead of github-actions[bot]. Skipped (and
       # the gate falls back to GITHUB_TOKEN) when the app isn't configured.

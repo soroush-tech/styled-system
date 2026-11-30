@@ -14,6 +14,7 @@ coverage
 .soroush-bench
 bench-results
 .bench-baseline
+.bench-prerelease
 
 # Editor and local files
 .idea

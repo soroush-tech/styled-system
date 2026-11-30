@@ -18,8 +18,8 @@ export default defineConfig({
     ],
   },
   test: {
-    // The last release's tag, checked out for the bench (see ci.yml), has tests of its own.
-    exclude: [...configDefaults.exclude, '.bench-baseline/**'],
+    // The tags checked out for the bench (see ci.yml) have tests of their own.
+    exclude: [...configDefaults.exclude, '.bench-baseline/**', '.bench-prerelease/**'],
     globalSetup: ['./vitest.global.ts'],
     coverage: {
       provider: 'v8',

@@ -240,20 +240,29 @@ export const groups: Record<string, Group> = {
 
 const ROUNDS = 3
 
-/** CI: the two builds, imported by path; `previous` is `undefined` when its file is not there. */
+/**
+ * CI: the builds, imported by path - `local`, `previous` (the last stable release) and, when
+ * there is one, `prerelease` (the last alpha or rc of this version). A build whose file is not
+ * there is `undefined`: `prerelease` is then no case, and `previous` runs `local`'s code.
+ */
 export const compare = (
   group: string,
   format: string,
   local: Mod,
-  previous: Mod | undefined
+  previous: Mod | undefined,
+  prerelease?: Mod
 ): BenchConfig => {
   const { names, prepare } = groups[group]
-  const has = previous !== undefined && names.every((n) => n in previous)
+  const built = (m: Mod | undefined): m is Mod => m !== undefined && names.every((n) => n in m)
   const ours = prepare(local)
   return {
     // Without a previous release of the API, `previous` runs `local`'s code: the ratio means nothing.
-    name: `styled-system ${group} (${format})${has ? '' : ' - new API, no previous release'}`,
-    cases: { local: ours, previous: has ? prepare(previous) : ours },
+    name: `styled-system ${group} (${format})${built(previous) ? '' : ' - new API, no previous release'}`,
+    cases: {
+      local: ours,
+      previous: built(previous) ? prepare(previous) : ours,
+      ...(built(prerelease) && { prerelease: prepare(prerelease) }),
+    },
     options: { rounds: ROUNDS },
   }
 }
