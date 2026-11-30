@@ -10,17 +10,19 @@ const spaceScale = [0, 4, 8, 16, 32, 64, 128, 256, 512]
 
 const isNumber = (n: unknown): n is number => typeof n === 'number' && !Number.isNaN(n)
 
+const negate = (value: unknown) => (isNumber(value) ? -value : `calc(${value} * -1)`)
+
 const getMargin: Transform = (n, scale) => {
   if (!isNumber(n)) {
-    return get(scale, n as string, n)
+    const value = get(scale, n as string, n)
+    // `-<key>` of a named scale: the key's value, negated
+    if (value !== n || typeof n !== 'string' || !n.startsWith('-')) return value
+    const named = get(scale, n.slice(1))
+    return named === undefined ? n : negate(named)
   }
-  const isNegative = n < 0
   const absolute = Math.abs(n)
   const value = get(scale, absolute, absolute)
-  if (!isNumber(value)) {
-    return isNegative ? `calc(${value} * -1)` : value
-  }
-  return value * (isNegative ? -1 : 1)
+  return n < 0 ? negate(value) : value
 }
 
 const marginConfig: SystemConfig = {

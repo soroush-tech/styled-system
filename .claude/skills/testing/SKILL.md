@@ -13,11 +13,11 @@ projects. Scripts under `scripts/` are tested and covered the same way (`scripts
 
 ## Commands
 
-| Command              | Runs                                              |
-| -------------------- | ------------------------------------------------- |
-| `pnpm test`          | the whole suite                                   |
-| `pnpm test:coverage` | the suite with coverage - **CI's run**            |
-| `pnpm bench`         | the benchmark in `bench/` (not part of the tests) |
+| Command              | Runs                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm test`          | the whole suite                                                                                                                                  |
+| `pnpm test:coverage` | the suite with coverage - **CI's run**                                                                                                           |
+| `pnpm bench <file>`  | one benchmark of `bench/` (not part of the tests; it needs `.bench-baseline`, and `.bench-prerelease` for the third case, see `bench/inputs.ts`) |
 
 Scope a run with a path filter: `pnpm exec vitest run src/space`.
 

@@ -1,6 +1,6 @@
 {
   "name": "@soroush.tech/styled-system",
-  "version": "6.0.3",
+  "version": "6.1.0",
   "description": "Maintained, first-class-TypeScript rewrite of styled-system - responsive, theme-aware style props for CSS-in-JS. Drop-in replacement for styled-system v5.",
   "keywords": [
     "styled-system",
@@ -299,11 +299,12 @@
     "lint": "oxlint --deny-warnings",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p type-tests/unregistered && tsc -p type-tests/registered && tsc -p type-tests/strict && tsc -p type-tests/per-scale && tsc -p type-tests/library && tsc -p type-tests/library-override",
+    "check:packed-types": "node type-tests/packed.mjs",
     "check:release-notes": "node scripts/check-release-notes.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "bench": "soroush-bench bench/color.bench.ts",
+    "bench": "soroush-bench --baseline-case previous",
     "prepublishOnly": "pnpm build",
     "bundle-analysis": "bundle-analyzer ./dist --bundle-name=styled-system --ignore-patterns='*.cjs' --ignore-patterns='*.d.mts' --ignore-patterns='*.d.cts' --ignore-patterns='*.map'"
   },
@@ -321,7 +322,7 @@
   },
   "devDependencies": {
     "@codecov/bundle-analyzer": "2.0.1",
-    "@soroush.tech/bench": "^2.2.3",
+    "@soroush.tech/bench": "^2.4.0",
     "@types/prop-types": "^15.7.15",
     "@vitest/coverage-v8": "^5.1.0",
     "oxfmt": "^0.78.0",

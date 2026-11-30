@@ -6,7 +6,7 @@
   "env": {
     "node": true
   },
-  "ignorePatterns": ["dist", "build", "coverage"],
+  "ignorePatterns": ["dist", "build", "coverage", ".bench-baseline", ".bench-prerelease"],
   "jsPlugins": ["./plugins/no-import-extensions.js"],
 
   "rules": {
