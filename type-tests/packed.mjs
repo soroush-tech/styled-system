@@ -3,7 +3,7 @@
 // all an app of that library ever sees), and each app program is checked with `skipLibCheck:
 // false`. The apps are the folders of this directory, so the same files prove the source and the
 // tarball. Run it after `pnpm build`.
-import { execFileSync, execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import {
   cpSync,
   mkdirSync,
@@ -37,6 +37,15 @@ const compilerOptions = {
   types: [],
 }
 
+// The programs run from where they are installed, never found through PATH: pnpm is the one that
+// started this script, and tar is the system's own.
+const pnpmCli = process.env.npm_execpath
+if (!pnpmCli) throw new Error('run it through pnpm: pnpm check:packed-types')
+const tar =
+  process.platform === 'win32'
+    ? join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'tar.exe')
+    : '/usr/bin/tar'
+
 const work = mkdtempSync(join(tmpdir(), 'styled-system-packed-'))
 const modules = join(work, 'node_modules')
 const run = (args, cwd) => {
@@ -53,12 +62,17 @@ const write = (path, value) => {
 
 try {
   // 1. The tarball of the package, unpacked where a consumer's package manager would put it.
-  execSync(`pnpm pack --pack-destination "${work}"`, { cwd: root, stdio: 'pipe' })
+  const script = /\.[cm]?js$/.test(pnpmCli)
+  execFileSync(
+    script ? process.execPath : pnpmCli,
+    [...(script ? [pnpmCli] : []), 'pack', '--pack-destination', work],
+    { cwd: root, stdio: 'pipe' }
+  )
   const tarball = readdirSync(work).find((name) => name.endsWith('.tgz'))
   const target = join(modules, '@soroush.tech', 'styled-system')
   mkdirSync(target, { recursive: true })
   // relative to `work`: a drive letter in `-C` is read as a host by some builds of tar
-  execFileSync('tar', ['-xzf', tarball, '-C', relative(work, target), '--strip-components=1'], {
+  execFileSync(tar, ['-xzf', tarball, '-C', relative(work, target), '--strip-components=1'], {
     cwd: work,
   })
   cpSync(join(root, 'node_modules', 'csstype'), join(modules, 'csstype'), {
@@ -124,7 +138,7 @@ try {
       include: ['.'],
     })
     const out = run(['-p', dir, '--extendedDiagnostics'], dir)
-    const count = (name) => Number(new RegExp(`${name}:\\s+(\\d+)`).exec(out)?.[1])
+    const count = (name) => Number(new RegExp(String.raw`${name}:\s+(\d+)`).exec(out)?.[1])
     const types = count('Types')
     const instantiations = count('Instantiations')
     console.log(`${app}: ok (${types} types, ${instantiations} instantiations)`)

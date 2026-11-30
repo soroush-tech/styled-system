@@ -145,11 +145,11 @@ type BreakpointKey<B> = B extends readonly unknown[] ? number : SizeKeys<B>
 // The `-<key>` of every name of a scale; a list takes negative indexes, which `number` covers.
 type NegativeKey<S> = S extends readonly unknown[] ? never : `-${ScaleKey<S>}`
 
-// `string & {}` and `number & {}` keep the literal members of a union listed in an editor, where
-// `string` and `number` would absorb them. They are written out, because `T & {}` on a type
-// parameter reduces to `T`.
-type OpenString = string & {}
-type OpenNumber = number & {}
+// `string & Record<never, never>` and the number twin keep the literal members of a union listed in
+// an editor, where `string` and `number` would absorb them. They are written out, because
+// `T & Record<never, never>` on a type parameter reduces to `T`.
+type OpenString = string & Record<never, never>
+type OpenNumber = number & Record<never, never>
 
 // `T` with its plain `string` and `number` made open; every literal member stays as it is.
 type Open<T> = T extends string
@@ -232,10 +232,10 @@ export type CssScale<
   Extra = never,
 > = ScaleValue<K, ThemeType, Css, Css, Extra>
 
-// What a margin takes beyond the scale: `auto` and `-<key>`.
-type MarginExtra<ThemeType extends BaseTheme> = IsRegistered extends true
-  ? 'auto' | NegativeKey<NonNullable<ThemeType['space']>>
-  : never
+// What a margin takes beyond the scale: `auto` and `-<key>`, added to `TVal`.
+type MarginExtra<ThemeType extends BaseTheme, TVal = never> = IsRegistered extends true
+  ? TVal | 'auto' | NegativeKey<NonNullable<ThemeType['space']>>
+  : TVal
 
 // A size beyond the scale: a number, a length or percentage, a sizing keyword or a CSS function.
 type SizeUnit =
@@ -373,7 +373,7 @@ export interface SpaceProps<
   TVal = ThemeScale<'space', ThemeType>,
 >
   extends
-    MarginProps<ThemeType, TVal | MarginExtra<ThemeType>>,
+    MarginProps<ThemeType, MarginExtra<ThemeType, TVal>>,
     PaddingProps<ThemeType, TVal>,
     GapProps<ThemeType, TVal>,
     RowGapProps<ThemeType, TVal>,
