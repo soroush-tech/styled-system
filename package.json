@@ -304,7 +304,7 @@
     "check:release-notes": "node scripts/check-release-notes.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "bench": "soroush-bench bench/color.bench.ts",
+    "bench": "soroush-bench --baseline-case previous",
     "prepublishOnly": "pnpm build",
     "bundle-analysis": "bundle-analyzer ./dist --bundle-name=styled-system --ignore-patterns='*.cjs' --ignore-patterns='*.d.mts' --ignore-patterns='*.d.cts' --ignore-patterns='*.map'"
   },

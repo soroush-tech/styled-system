@@ -90,9 +90,12 @@ jobs:
         if: ${{ env.CODECOV_TOKEN != '' }}
         run: pnpm bundle-analysis --upload-token="$CODECOV_TOKEN"
 
-  # Performance gate: the bench suite runs in the pinned Docker sandbox against the last
-  # npm release (via soroush-tech/bench-action); any case below the minimum speed ratio
-  # fails the job - and, via ci-ok, the PR.
+  # Performance gate: the bench suite runs in the pinned Docker sandbox, this build against a
+  # local build of the last release's tag (via soroush-tech/bench-action); any case below the
+  # minimum speed ratio fails the job - and, via ci-ok, the PR. Not against the npm package: a
+  # package installed from npm is always slower than a build on the runner, so the gate would
+  # pass for the wrong reason. The npm-against-npm comparison is made after a publish (see
+  # cd-packages.yml).
   bench:
     needs: [lint]
     runs-on: ubuntu-latest
@@ -100,7 +103,7 @@ jobs:
       contents: read
       pull-requests: write # bench-action posts/updates the results comment
       id-token: write # OIDC token for the branded comment relay (api.bench.soroush.tech)
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -110,10 +113,30 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
-      # The bench file imports this package's built dist so the comparison
-      # against the npm release's prebuilt dist is like-for-like.
+      # The bench files import this package's built dist, and the last release's, by path.
       - name: Build
         run: pnpm build
+
+      # The last release is what `latest` is on npm; its tag is where its sources are.
+      - name: Find the last release
+        id: last
+        run: echo "version=$(npm view @soroush.tech/styled-system version)" >> "$GITHUB_OUTPUT"
+
+      # Inside the workspace, so the sandbox, which mounts it, sees the baseline build.
+      - name: Checkout the last release
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/@soroush.tech/styled-system@${{ steps.last.outputs.version }}
+          path: .bench-baseline
+          persist-credentials: false
+
+      - name: Build the last release
+        working-directory: .bench-baseline
+        env:
+          CI: true
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build
 
       # Mint a token from the org's GitHub App so the results comment is posted
       # under the brand bot identity instead of github-actions[bot]. Skipped (and

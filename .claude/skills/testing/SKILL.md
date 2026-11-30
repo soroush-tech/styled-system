@@ -17,7 +17,7 @@ projects. Scripts under `scripts/` are tested and covered the same way (`scripts
 | -------------------- | ------------------------------------------------- |
 | `pnpm test`          | the whole suite                                   |
 | `pnpm test:coverage` | the suite with coverage - **CI's run**            |
-| `pnpm bench`         | the benchmark in `bench/` (not part of the tests) |
+| `pnpm bench <file>`  | one benchmark of `bench/` (not part of the tests) |
 
 Scope a run with a path filter: `pnpm exec vitest run src/space`.
 

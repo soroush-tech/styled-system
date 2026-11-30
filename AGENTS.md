@@ -71,6 +71,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - **Lint:** `pnpm lint` runs `oxlint --deny-warnings` - any warning fails. Formatting is not
   linted; `oxfmt` owns it, via `pnpm format` and the `format:check` gate in CI.
 - **Imports:** no `.ts`/`.tsx`/`.js` extensions in relative import paths (enforced by `plugins/no-import-extensions.js`).
+- **Benchmarks:** `bench/` has a file per API (per subpath; core in two) and build (`<api>-esm`, `<api>-cjs`), one line each - the shared theme and props are in `bench/inputs.ts`. A PR is gated by this build against a build of the last release's tag (`.bench-baseline`); after a publish, both versions come from npm (`scripts/bench-published.mjs`). A new subpath needs its two files and a `groups` entry.
 - **Release notes:** every version in `package.json` needs `release-notes/<version>.md` (`pnpm check:release-notes`, run in CI).
 - **Issue artifacts:** Any task, bug report, feature request, or documentation-feedback item you draft - whether as a file or for GitHub - must follow the matching template in `.github/ISSUE_TEMPLATE/` (`2.task.yml`, `1.bug_report.yml`, `3.feature_request.yml`, `4.documentation_feedback.yml`). Use that template's exact section headings, order, and title prefix (e.g. `[Task]`). Read the template before drafting.
 

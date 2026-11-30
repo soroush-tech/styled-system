@@ -7,6 +7,7 @@
   "endOfLine": "lf",
   "sortPackageJson": false,
   "ignorePatterns": [
+    ".bench-baseline",
     "packages/ui-spec/vendor",
     "packages/cli/templates/*/js/**",
     "packages/cli/templates/**/README.md"

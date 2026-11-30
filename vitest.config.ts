@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 export default defineConfig({
   // Redirect the package's self-references to local source so coverage is
@@ -18,6 +18,8 @@ export default defineConfig({
     ],
   },
   test: {
+    // The last release's tag, checked out for the bench (see ci.yml), has tests of its own.
+    exclude: [...configDefaults.exclude, '.bench-baseline/**'],
     globalSetup: ['./vitest.global.ts'],
     coverage: {
       provider: 'v8',

@@ -42,10 +42,13 @@ Pin every `uses:` by the action's **origin**:
   Never hard-code the node version.
 - Every install runs `--ignore-scripts`: no lifecycle script at install time, anywhere in CI -
   the package builds with tsdown, which needs none.
-- **`bench`** is the performance gate: builds the package, then `soroush-tech/bench-action`
-  compares `bench/` against the last npm release; a case below the minimum speed ratio fails the
-  PR via ci-ok. The bot-token mint step is optional - without the `BENCH_BOT_APP_ID` var it
-  falls back to `GITHUB_TOKEN`.
+- **`bench`** is the performance gate: builds the package, checks out the last release's tag
+  (the version `latest` is on npm) into `.bench-baseline` and builds that too, then
+  `soroush-tech/bench-action` compares `bench/` - every API, in both builds - local build against
+  local build; a case below the minimum speed ratio fails the PR via ci-ok. Never against the npm
+  package: a package installed from npm is always slower than a build on the runner. The
+  bot-token mint step is optional - without the `BENCH_BOT_APP_ID` var it falls back to
+  `GITHUB_TOKEN`. `.bench-baseline` is ignored by git, oxlint, oxfmt and vitest.
 - **`ci-ok`** is the single branch-protection check: `if: always()`, fails only on a needed
   job's `failure`/`cancelled`. **Add every new job to its `needs`.**
 - Set `timeout-minutes` on every job. CI concurrency cancels superseded runs; CD does not
@@ -71,4 +74,8 @@ NPM_TOKEN; `NODE_AUTH_TOKEN` must stay unset). Requires the `cd-packages` enviro
 npm trusted-publisher config for this repo (see `RELEASING.md`). Notes come from
 `release-notes/<version>.md` - the run refuses to publish without the file, and the same guard
 runs earlier in `lint` (`pnpm check:release-notes`). A version already on the registry is
-skipped. The GitHub Release step is idempotent and re-runnable (see the `release-notes` skill).
+skipped. After a publish, `scripts/bench-published.mjs` writes the bench files of
+`bench-published/` (the bench action passes no value into a file, so the versions are written in)
+and the action benches the published version against the stable one below it, both installed
+from npm - report only (no gate, no PR comment, the result is in the job summary); a run that
+published nothing, or has no stable version below, skips it with a notice. The GitHub Release step is idempotent and re-runnable (see the `release-notes` skill).

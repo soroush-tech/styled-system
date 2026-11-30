@@ -97,6 +97,7 @@ jobs:
       # pnpm use token auth instead of falling back to OIDC). A version already on the registry
       # is skipped rather than failing on a republish; bump the version on main to release it.
       - name: Publish
+        id: publish
         env:
           CHANNEL: ${{ inputs.channel }}
         run: |
@@ -109,6 +110,7 @@ jobs:
           # copy cached before this publish would hide the version it just published.
           if npm view --prefer-online "$name@$VERSION" version >/dev/null 2>&1; then
             echo "⏭️ \`$name@$VERSION\` already on npm - skipped (bump the version to release)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Skipped::$name@$VERSION is already on npm - not published, not benchmarked"
             exit 0
           fi
           pnpm publish --no-git-checks --tag "$tag"
@@ -121,6 +123,27 @@ jobs:
           echo "### 📦 Published \`$name@$VERSION\` (\`$tag\`)" >> "$GITHUB_STEP_SUMMARY"
           echo "https://www.npmjs.com/package/$name/v/$VERSION" >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=Published::$name@$VERSION"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      # What a release costs, now that it is on npm: the version just published against the stable
+      # one before it, both installed from npm like a consumer gets them. Only reported - a release
+      # is never held back by speed, and the gate is the PR's (ci.yml). Nothing to compare when
+      # this run published nothing (the version was already on npm) or no stable version is below it.
+      - name: Write the bench files
+        id: bench
+        continue-on-error: true # a crashed bench never holds the release back
+        if: ${{ steps.publish.outputs.published == 'true' }}
+        run: node scripts/bench-published.mjs bench-published
+
+      - name: Run benchmark
+        continue-on-error: true
+        if: ${{ steps.bench.outputs.previous != '' }}
+        uses: soroush-tech/bench-action@ab812be56d4c17b1fd8a9911236d6776cbcabef2 # v1.3.0
+        with:
+          bench-dir: bench-published
+          baseline-case: previous
+          min-ratio: ''
+          github-token: ''
 
       # Create the GitHub Release (and its tag) if it doesn't already exist - gated on the
       # release's existence, not on whether npm was newly published in this run, so a rerun
