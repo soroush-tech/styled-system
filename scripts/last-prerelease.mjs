@@ -18,13 +18,14 @@ if (!response.ok) {
 const { time } = await response.json()
 const escaped = target.replaceAll('.', String.raw`\.`)
 const pattern = new RegExp(String.raw`^${escaped}-(alpha|rc)\.\d+$`)
-const last = Object.keys(time)
+const prereleases = Object.keys(time)
   .filter((v) => pattern.test(v))
-  .sort((a, b) => Date.parse(time[b]) - Date.parse(time[a]))[0]
+  .sort((a, b) => Date.parse(time[b]) - Date.parse(time[a]))
 
-if (last === undefined) {
+if (prereleases.length === 0) {
   console.log(`::notice title=Bench::no alpha or rc of ${target} on npm - no prerelease case`)
 } else {
+  const [last] = prereleases
   console.log(`${name}: last prerelease of ${target} is ${last}`)
   if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, `version=${last}\n`)
 }
