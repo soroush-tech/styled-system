@@ -275,7 +275,10 @@ export const published = (
   const read = (alias: string) => load(`/bench/node_modules/${alias}/dist/${subpath}.${format}`)
   let ours: (() => unknown) | undefined
   let theirs: (() => unknown) | undefined
-  const local = () => (ours ??= prepare(read('current')))()
+  const local = () => {
+    ours ??= prepare(read('current'))
+    return ours()
+  }
   const before = () => {
     if (!theirs) {
       let m: Mod = {}

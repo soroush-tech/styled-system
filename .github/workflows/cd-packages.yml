@@ -133,7 +133,7 @@ jobs:
         id: bench
         continue-on-error: true # a crashed bench never holds the release back
         if: ${{ steps.publish.outputs.published == 'true' }}
-        run: node scripts/bench-published.mjs bench-published
+        run: node scripts/bench-published.mjs
 
       - name: Run benchmark
         continue-on-error: true

@@ -19,7 +19,6 @@ const run = async (version: string, versions: string[], status = 200, output = t
       json: async () => ({ versions: Object.fromEntries(versions.map((v) => [v, {}])) }),
     }))
   )
-  process.argv[2] = 'out'
   vi.stubEnv('VERSION', version)
   vi.stubEnv('GITHUB_OUTPUT', output ? join(dir, 'output') : '')
   vi.resetModules()
@@ -53,9 +52,9 @@ it('benches the version against the highest stable one below it, in both builds'
   const { result } = await run('6.1.0-rc.1', versions)
   expect(result).toBe('ok')
   expect(readFileSync(join(dir, 'output'), 'utf8')).toBe('previous=6.0.3\n')
-  const file = readFileSync(join(dir, 'out', 'space-esm.bench.ts'), 'utf8')
+  const file = readFileSync(join(dir, 'bench-published', 'space-esm.bench.ts'), 'utf8')
   expect(file).toContain("published('space', 'space', 'mjs', 'pkg', '6.0.3', '6.1.0-rc.1')")
-  expect(readFileSync(join(dir, 'out', 'core-media-cjs.bench.ts'), 'utf8')).toContain(
+  expect(readFileSync(join(dir, 'bench-published', 'core-media-cjs.bench.ts'), 'utf8')).toContain(
     "published('core-media', 'core', 'cjs',"
   )
 })
@@ -63,7 +62,7 @@ it('benches the version against the highest stable one below it, in both builds'
 it('writes nothing when no stable version is below', async () => {
   const { result, log } = await run('6.0.0', ['6.0.0', '6.0.1'])
   expect(result).toBe('ok')
-  expect(existsSync(join(dir, 'out'))).toBe(false)
+  expect(existsSync(join(dir, 'bench-published'))).toBe(false)
   expect(log.mock.calls[0][0]).toContain('nothing to compare')
 })
 

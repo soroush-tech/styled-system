@@ -2,9 +2,9 @@
 // both installed from npm, for the bench step of cd-packages.yml. The bench action passes no value
 // into a bench file, so the two versions are written into the files themselves.
 //
-//   VERSION=<published> node scripts/bench-published.mjs <dir>
+//   VERSION=<published> node scripts/bench-published.mjs
 //
-// <dir> gets a file per group of bench/inputs.ts and build (CommonJS and ES module). Prints
+// `bench-published`, in the working directory, gets a file per group of bench/inputs.ts and build (CommonJS and ES module). Prints
 // `previous=<version>` to $GITHUB_OUTPUT, or nothing when there is no stable version below the
 // published one - the step after it is skipped then.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { groups } from '../bench/inputs.ts'
 
 const REGISTRY = 'https://registry.npmjs.org'
-const [, , dir] = process.argv
+const dir = 'bench-published'
 const { name } = JSON.parse(readFileSync('package.json', 'utf8'))
 const { VERSION: version, GITHUB_OUTPUT } = process.env
 
